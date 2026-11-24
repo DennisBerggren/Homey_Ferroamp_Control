@@ -321,7 +321,12 @@ class FerroampAPI {
             },
             body: JSON.stringify({ payload })
         });
-        return response.status === 201 || (await response.text()) === 'Created';
+        const text = await response.text();
+        // Tidigare ignorerades misslyckade anrop tyst — kasta fel så att flow-kortet visar det
+        if (!response.ok) {
+            throw new Error(`setConfig HTTP ${response.status}: ${text.slice(0, 200)}`);
+        }
+        return response.status === 201 || text === 'Created';
     }
 
     async setBatteryPower(discharge, charge) {

@@ -41,6 +41,16 @@ class EnergyHubDevice extends Device {
         store.password
       );
       
+      // Callback för token-förnyelse
+      this.api.on_token_refreshed = async (accessToken, refreshToken, tokenExpiry) => {
+        this.log('🔄 Tokens refreshed, saving...');
+        await this.setStoreValue('tokens', {
+          accessToken,
+          refreshToken,
+          tokenExpiry
+        });
+      };
+
       // Försök återanvända sparade tokens
       const savedTokens = this.getStoreValue('tokens');
       if (savedTokens) {
@@ -70,16 +80,6 @@ class EnergyHubDevice extends Device {
       });
       
       this.log('✅ Successfully connected to Ferroamp!');
-      
-      // Callback för token-förnyelse
-      this.api.on_token_refreshed = async (accessToken, refreshToken, tokenExpiry) => {
-        this.log('🔄 Tokens refreshed, saving...');
-        await this.setStoreValue('tokens', {
-          accessToken,
-          refreshToken,
-          tokenExpiry
-        });
-      };
       
     } catch (error) {
       this.error('❌ Failed to initialize API:', error.message);
