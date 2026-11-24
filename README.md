@@ -27,7 +27,6 @@ En Homey-app för att styra och övervaka Ferroamp EnergyHub via Ferroamp Portal
 | Set Solar Production (PV) | Slår på/av solproduktion |
 | Limit Export of Solar | Aktiverar/deaktiverar export-begränsning |
 | Use only Solar for EV Charging | Aktiverar/deaktiverar Limit Import |
-| Set HEMS Mode | Tar emot kommandon från en HEMS-controller |
 | Configure Ferroamp System | Avancerat kort med full kontroll över alla inställningar |
 
 ---
@@ -102,23 +101,6 @@ Parametrar (alla valfria):
   Min Battery SOC (%)
   Max Battery SOC (%)
 ```
-
----
-
-### Set HEMS Mode
-Designat för integration med en extern HEMS-controller. Tar emot ett kommando som text och en valfri effekt i W.
-
-| Kommando | Beskrivning |
-|---|---|
-| `charge` | Manual-läge, ladda batteriet med angiven effekt |
-| `export` | Manual-läge, ladda ur batteriet med angiven effekt |
-| `selfconsumption` | Self-Consumption, max charge och discharge |
-| `chargesolar` | Alias för selfconsumption |
-| `sellsolar` | Self-Consumption, ladda ur men ladda inte |
-| `pause` | Manual-läge, batteriet av |
-| `peakshaving` | Peak Shaving med effekt som discharge-tröskel |
-| `zeroexport` | Self-Consumption + Limit Export aktiverat |
-| `unchanged` | Gör ingenting (hoppa över) |
 
 ---
 
