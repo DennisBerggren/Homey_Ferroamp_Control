@@ -22,6 +22,15 @@ class FerroampAPI {
         
         // Callback för när tokens förnyas
         this.on_token_refreshed = null;
+
+        // Kö för config-anrop: läs-ändra-skriv körs ett i taget så att kort som körs
+        // samtidigt inte skriver över varandras ändringar
+        this._configQueue = Promise.resolve();
+        // Senast skickade config. Används som bas en kort stund efter en skrivning,
+        // ifall portalens "current" inte hunnit uppdateras när nästa kort läser
+        this._lastWritten = null;
+        this._lastWrittenAt = 0;
+        this.writeCacheMs = 30 * 1000;
     }
 
     generatePKCE() {
@@ -329,13 +338,49 @@ class FerroampAPI {
         return response.status === 201 || text === 'Created';
     }
 
+    _enqueue(task) {
+        const run = this._configQueue.then(task, task);
+        // Ett fel i ett anrop ska inte blockera kön för nästa
+        this._configQueue = run.catch(() => {});
+        return run;
+    }
+
+    /**
+     * Läs aktuell config (emsConfig.data). Väntar in pågående skrivningar.
+     */
+    async readConfig() {
+        return this._enqueue(async () => {
+            const config = await this.getConfig();
+            return config.emsConfig.data;
+        });
+    }
+
+    /**
+     * Läs-ändra-skriv i ett svep. mutator(payload) ändrar payload på plats.
+     */
+    async updateConfig(mutator) {
+        return this._enqueue(async () => {
+            let payload;
+            if (this._lastWritten && Date.now() - this._lastWrittenAt < this.writeCacheMs) {
+                payload = JSON.parse(JSON.stringify(this._lastWritten));
+            } else {
+                const config = await this.getConfig();
+                payload = config.emsConfig.data;
+            }
+            await mutator(payload);
+            const result = await this.setConfig(payload);
+            this._lastWritten = JSON.parse(JSON.stringify(payload));
+            this._lastWrittenAt = Date.now();
+            return result;
+        });
+    }
+
     async setBatteryPower(discharge, charge) {
-        const config = await this.getConfig();
-        const payload = config.emsConfig.data;
-        payload.mode = 1; // Default mode för manuell styrning
-        payload.battery.powerRef.discharge = discharge;
-        payload.battery.powerRef.charge = charge;
-        return await this.setConfig(payload);
+        return this.updateConfig((payload) => {
+            payload.mode = 1; // Default mode för manuell styrning
+            payload.battery.powerRef.discharge = discharge;
+            payload.battery.powerRef.charge = charge;
+        });
     }
 
     extractCookies(response) {
