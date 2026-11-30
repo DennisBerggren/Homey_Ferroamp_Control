@@ -41,6 +41,16 @@ class EnergyHubDevice extends Device {
         store.password
       );
       
+      // Callback för token-förnyelse
+      this.api.on_token_refreshed = async (accessToken, refreshToken, tokenExpiry) => {
+        this.log('🔄 Tokens refreshed, saving...');
+        await this.setStoreValue('tokens', {
+          accessToken,
+          refreshToken,
+          tokenExpiry
+        });
+      };
+
       // Försök återanvända sparade tokens
       const savedTokens = this.getStoreValue('tokens');
       if (savedTokens) {
@@ -71,16 +81,6 @@ class EnergyHubDevice extends Device {
       
       this.log('✅ Successfully connected to Ferroamp!');
       
-      // Callback för token-förnyelse
-      this.api.on_token_refreshed = async (accessToken, refreshToken, tokenExpiry) => {
-        this.log('🔄 Tokens refreshed, saving...');
-        await this.setStoreValue('tokens', {
-          accessToken,
-          refreshToken,
-          tokenExpiry
-        });
-      };
-      
     } catch (error) {
       this.error('❌ Failed to initialize API:', error.message);
       throw error;
@@ -104,6 +104,15 @@ class EnergyHubDevice extends Device {
     }
   }
 
+  // Effekt från flow-kort: valfritt heltal i W (10-tal, 160 W osv), inte bara hela 100-tal
+  parseWatts(value) {
+    const watts = Math.round(Number(value));
+    if (!Number.isFinite(watts) || watts < 0) {
+      throw new Error(`Invalid power value: ${value}`);
+    }
+    return watts;
+  }
+
   registerFlowCardActions() {
     // CHARGE BATTERY
     this.homey.flow.getActionCard('charge_battery')
@@ -111,9 +120,10 @@ class EnergyHubDevice extends Device {
         if (args.device.getData().id !== this.getData().id) return;
         
         try {
-          this.log(`🔋 Charging battery: ${args.watts}W`);
-          await this.api.setBatteryPower(0, args.watts);
-          this.log(`✅ Battery charging: ${args.watts}W`);
+          const watts = this.parseWatts(args.watts);
+          this.log(`🔋 Charging battery: ${watts}W`);
+          await this.api.setBatteryPower(0, watts);
+          this.log(`✅ Battery charging: ${watts}W`);
           return true;
         } catch (error) {
           this.error('❌ Failed to charge battery:', error.message);
@@ -126,9 +136,10 @@ class EnergyHubDevice extends Device {
       .registerRunListener(async (args) => {
         if (args.device.getData().id !== this.getData().id) return;
         try {
-          this.log(`🔋 Discharging battery: ${args.watts}W`);
-          await this.api.setBatteryPower(args.watts, 0);
-          this.log(`✅ Battery discharging: ${args.watts}W`);
+          const watts = this.parseWatts(args.watts);
+          this.log(`🔋 Discharging battery: ${watts}W`);
+          await this.api.setBatteryPower(watts, 0);
+          this.log(`✅ Battery discharging: ${watts}W`);
           return true;
         } catch (error) {
           this.error('❌ Failed to discharge battery:', error.message);
@@ -238,105 +249,6 @@ class EnergyHubDevice extends Device {
         }
       });
 
-    // HEMS MODE
-    this.homey.flow.getActionCard('hems_mode')
-      .registerRunListener(async (args) => {
-        if (args.device.getData().id !== this.getData().id) return;
-
-        const cmd = (args.command || '').toLowerCase().trim();
-        const power = args.power || 0;
-
-        this.log(`🤖 HEMS command: "${cmd}", power: ${power}W`);
-
-        // unchanged = do nothing
-        if (cmd === 'unchanged') {
-          this.log('⏭️ HEMS: unchanged, skipping');
-          return true;
-        }
-
-        try {
-          const config = await this.api.getConfig();
-          const payload = config.emsConfig.data;
-
-          if (cmd === 'charge') {
-            // Manual, charge battery with HEMS power
-            payload.mode = 1;
-            payload.battery.powerRef.charge = power;
-            payload.battery.powerRef.discharge = 0;
-            payload.grid.limitExport = false;
-            this.log(`⚡ HEMS: Charge ${power}W`);
-
-          } else if (cmd === 'export') {
-            // Manual, discharge battery with HEMS power
-            payload.mode = 1;
-            payload.battery.powerRef.discharge = power;
-            payload.battery.powerRef.charge = 0;
-            payload.grid.limitExport = false;
-            this.log(`🔋 HEMS: Export/Discharge ${power}W`);
-
-          } else if (cmd === 'selfconsumption' || cmd === 'chargesolar') {
-            // Peak Shaving med import/export threshold 0, max charge/discharge
-            payload.mode = 2;
-            payload.grid.thresholds.high = 0;
-            payload.grid.thresholds.low = 0;
-            payload.battery.powerRef.charge = 15000;
-            payload.battery.powerRef.discharge = 15000;
-            payload.grid.limitExport = false;
-            this.log(`☀️ HEMS: Peak Shaving 0/0 15000/15000 (${cmd})`);
-
-          } else if (cmd === 'sellsolar') {
-            // Self-Consumption, discharge only (no charging into battery)
-            payload.mode = 3;
-            payload.grid.thresholds.high = 0;
-            payload.grid.thresholds.low = 0;
-            payload.battery.powerRef.charge = 0;
-            payload.battery.powerRef.discharge = 12000;
-            payload.grid.limitExport = false;
-            this.log(`🌞 HEMS: Sell Solar`);
-
-          } else if (cmd === 'pause') {
-            // Manual, battery off
-            payload.mode = 1;
-            payload.battery.powerRef.charge = 0;
-            payload.battery.powerRef.discharge = 0;
-            payload.grid.limitExport = false;
-            this.log(`⏸️ HEMS: Pause (battery off)`);
-
-          } else if (cmd === 'peakshaving') {
-            // Peak Shaving, discharge threshold from HEMS power, charge threshold 0
-            payload.mode = 2;
-            payload.grid.thresholds.high = power;
-            payload.grid.thresholds.low = 0;
-            payload.battery.powerRef.charge = 12000;
-            payload.battery.powerRef.discharge = 12000;
-            payload.grid.limitExport = false;
-            this.log(`📊 HEMS: Peak Shaving, discharge threshold ${power}W`);
-
-          } else if (cmd === 'zeroexport') {
-            // Self-Consumption + limit export on
-            payload.mode = 3;
-            payload.grid.thresholds.high = 0;
-            payload.grid.thresholds.low = 0;
-            payload.battery.powerRef.charge = 12000;
-            payload.battery.powerRef.discharge = 12000;
-            payload.grid.limitExport = true;
-            this.log(`🚫 HEMS: Zero Export`);
-
-          } else {
-            this.log(`⚠️ HEMS: Unknown command "${cmd}", ignoring`);
-            return true;
-          }
-
-          await this.api.setConfig(payload);
-          this.log(`✅ HEMS mode applied: ${cmd}`);
-          return true;
-
-        } catch (error) {
-          this.error('❌ HEMS mode failed:', error.message);
-          throw new Error(`HEMS mode failed: ${error.message}`);
-        }
-      });
-
     // SET ACE
     this.homey.flow.getActionCard('set_ace')
       .registerRunListener(async (args) => {
@@ -357,6 +269,39 @@ class EnergyHubDevice extends Device {
         } catch (error) {
           this.error('❌ Failed to set ACE:', error.message);
           throw new Error(`Failed to set ACE: ${error.message}`);
+        }
+      });
+
+    // GET FERROAMP MODE (hämtar aktuell config på begäran, returnerar tokens)
+    this.homey.flow.getActionCard('get_ferroamp_mode')
+      .registerRunListener(async (args) => {
+        if (args.device.getData().id !== this.getData().id) return;
+        try {
+          const config = await this.api.getConfig();
+          const data = config.emsConfig.data;
+          const modeMap = { 1: 'Manual', 2: 'Peak Shaving', 3: 'Self-Consumption' };
+          const charge = data.battery?.powerRef?.charge ?? 0;
+          const discharge = data.battery?.powerRef?.discharge ?? 0;
+
+          // Battery mode visas bara i Manual i portalen och härleds från effektreferenserna
+          let batteryMode;
+          if (data.mode !== 1) batteryMode = 'Automatic';
+          else if (charge > 0 && discharge === 0) batteryMode = 'Charge';
+          else if (discharge > 0 && charge === 0) batteryMode = 'Discharge';
+          else if (charge === 0 && discharge === 0) batteryMode = 'Off';
+          else batteryMode = 'Unknown';
+
+          const result = {
+            operation_mode: modeMap[data.mode] || `Unknown (${data.mode})`,
+            battery_mode: batteryMode,
+            charge_reference: charge,
+            discharge_reference: discharge
+          };
+          this.log(`📡 Get Ferroamp mode: ${result.operation_mode}, battery ${batteryMode}, charge ${charge}W, discharge ${discharge}W`);
+          return result;
+        } catch (error) {
+          this.error('❌ Failed to get Ferroamp mode:', error.message);
+          throw new Error(`Failed to get Ferroamp mode: ${error.message}`);
         }
       });
 

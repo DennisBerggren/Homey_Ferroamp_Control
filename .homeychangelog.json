@@ -67,5 +67,8 @@
   },
   "0.2.0": {
     "en": "Updated logo, ability to use minus values and new Then card"
+  },
+  "0.3.0": {
+    "en": "New app icon and images, Get Ferroamp mode card with operation and battery mode, higher threshold limits (±100000 W)"
   }
 }

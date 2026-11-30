@@ -1,6 +1,6 @@
 {
   "id": "com.ferroamp.power",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "compatibility": ">=10.0.0",
   "sdk": 3,
   "name": {
@@ -128,7 +128,6 @@
             },
             "min": 0,
             "max": 100000,
-            "step": 100,
             "placeholder": {
               "en": "3000"
             }
@@ -157,7 +156,6 @@
             },
             "min": 0,
             "max": 100000,
-            "step": 100,
             "placeholder": {
               "en": "3000"
             }
@@ -428,45 +426,6 @@
         ]
       },
       {
-        "id": "hems_mode",
-        "title": {
-          "en": "Set HEMS mode"
-        },
-        "titleFormatted": {
-          "en": "Set HEMS mode: [[command]] at [[power]] W"
-        },
-        "hint": {
-          "en": "Accepts commands from a HEMS controller. Command: charge, discharge, self_consumption, peak_shaving, wait/pause. Power in watts."
-        },
-        "args": [
-          {
-            "name": "device",
-            "type": "device",
-            "filter": "driver_id=energyhub"
-          },
-          {
-            "name": "command",
-            "type": "text",
-            "title": {
-              "en": "Command (from HEMS)"
-            }
-          },
-          {
-            "name": "power",
-            "type": "number",
-            "title": {
-              "en": "Power (W)"
-            },
-            "min": 0,
-            "max": 100000,
-            "step": 100,
-            "placeholder": {
-              "en": "0"
-            }
-          }
-        ]
-      },
-      {
         "id": "set_ace",
         "title": {
           "en": "Set Phase Balancing (ACE)"
@@ -530,7 +489,7 @@
           "en": "Get Ferroamp mode"
         },
         "hint": {
-          "en": "Fetches the current operation mode and battery charge/discharge reference from the Ferroamp Portal. The values are available as tokens for the following cards."
+          "en": "Fetches the current operation mode, battery mode (Manual only: Charge, Discharge or Off; otherwise Automatic) and battery charge/discharge reference from the Ferroamp Portal. The values are available as tokens for the following cards."
         },
         "args": [
           {
@@ -548,6 +507,16 @@
             },
             "example": {
               "en": "Self-Consumption"
+            }
+          },
+          {
+            "name": "battery_mode",
+            "type": "string",
+            "title": {
+              "en": "Battery Mode"
+            },
+            "example": {
+              "en": "Charge"
             }
           },
           {
