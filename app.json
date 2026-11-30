@@ -1,6 +1,6 @@
 {
   "id": "com.ferroamp.power",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "compatibility": ">=10.0.0",
   "sdk": 3,
   "name": {
@@ -530,7 +530,7 @@
           "en": "Get Ferroamp mode"
         },
         "hint": {
-          "en": "Fetches the current operation mode and battery charge/discharge reference from the Ferroamp Portal. The values are available as tokens for the following cards."
+          "en": "Fetches the current operation mode, battery mode (Manual only: Charge, Discharge or Off; otherwise Automatic) and battery charge/discharge reference from the Ferroamp Portal. The values are available as tokens for the following cards."
         },
         "args": [
           {
@@ -548,6 +548,16 @@
             },
             "example": {
               "en": "Self-Consumption"
+            }
+          },
+          {
+            "name": "battery_mode",
+            "type": "string",
+            "title": {
+              "en": "Battery Mode"
+            },
+            "example": {
+              "en": "Charge"
             }
           },
           {

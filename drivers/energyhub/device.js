@@ -279,10 +279,10 @@ class EnergyHubDevice extends Device {
             payload.mode = 2;
             payload.grid.thresholds.high = 0;
             payload.grid.thresholds.low = 0;
-            payload.battery.powerRef.charge = 15000;
-            payload.battery.powerRef.discharge = 15000;
+            payload.battery.powerRef.charge = 100000;
+            payload.battery.powerRef.discharge = 100000;
             payload.grid.limitExport = false;
-            this.log(`☀️ HEMS: Peak Shaving 0/0 15000/15000 (${cmd})`);
+            this.log(`☀️ HEMS: Peak Shaving 0/0 100000/100000 (${cmd})`);
 
           } else if (cmd === 'sellsolar') {
             // Self-Consumption, discharge only (no charging into battery)
@@ -357,6 +357,39 @@ class EnergyHubDevice extends Device {
         } catch (error) {
           this.error('❌ Failed to set ACE:', error.message);
           throw new Error(`Failed to set ACE: ${error.message}`);
+        }
+      });
+
+    // GET FERROAMP MODE (hämtar aktuell config på begäran, returnerar tokens)
+    this.homey.flow.getActionCard('get_ferroamp_mode')
+      .registerRunListener(async (args) => {
+        if (args.device.getData().id !== this.getData().id) return;
+        try {
+          const config = await this.api.getConfig();
+          const data = config.emsConfig.data;
+          const modeMap = { 1: 'Manual', 2: 'Peak Shaving', 3: 'Self-Consumption' };
+          const charge = data.battery?.powerRef?.charge ?? 0;
+          const discharge = data.battery?.powerRef?.discharge ?? 0;
+
+          // Battery mode visas bara i Manual i portalen och härleds från effektreferenserna
+          let batteryMode;
+          if (data.mode !== 1) batteryMode = 'Automatic';
+          else if (charge > 0 && discharge === 0) batteryMode = 'Charge';
+          else if (discharge > 0 && charge === 0) batteryMode = 'Discharge';
+          else if (charge === 0 && discharge === 0) batteryMode = 'Off';
+          else batteryMode = 'Unknown';
+
+          const result = {
+            operation_mode: modeMap[data.mode] || `Unknown (${data.mode})`,
+            battery_mode: batteryMode,
+            charge_reference: charge,
+            discharge_reference: discharge
+          };
+          this.log(`📡 Get Ferroamp mode: ${result.operation_mode}, battery ${batteryMode}, charge ${charge}W, discharge ${discharge}W`);
+          return result;
+        } catch (error) {
+          this.error('❌ Failed to get Ferroamp mode:', error.message);
+          throw new Error(`Failed to get Ferroamp mode: ${error.message}`);
         }
       });
 
