@@ -9,9 +9,10 @@ class EnergyHubDevice extends Device {
     this.log('EnergyHub Device has been initialized');
     
     const store = this.getStore();
+    // Logga aldrig e-post eller lösenord: loggen följer med i diagnostikrapporter
     this.log('Device store:', {
       systemId: store.systemId,
-      email: store.email,
+      hasEmail: !!store.email,
       hasPassword: !!store.password
     });
     
