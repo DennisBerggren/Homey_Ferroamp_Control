@@ -90,17 +90,38 @@ class EnergyHubDevice extends Device {
   async pollStatus() {
     try {
       const s = await this.api.getStatus();
+      // Strömmen ger grid/förbrukning/batteri/sol i realtid. Pollens värden för dessa
+      // används bara som reserv när strömmen är tyst, annars skriver de över färska värden.
+      const streamFresh = this.isStreamFresh();
 
-      if (s.soc != null)         await this.setCapabilityValue('measure_battery', s.soc);
-      if (s.solar != null)       await this.setCapabilityValue('measure_power.solar', s.solar);
-      if (s.grid != null)        await this.setCapabilityValue('measure_power.grid', s.grid);
-      if (s.battery != null)     await this.setCapabilityValue('measure_power.battery', s.battery);
-      if (s.consumption != null) await this.setCapabilityValue('measure_power.consumption', s.consumption);
+      if (s.soc != null) await this.setCapabilityValue('measure_battery', s.soc);
+      if (!streamFresh) {
+        if (s.solar != null)       await this.setCapabilityValue('measure_power.solar', s.solar);
+        if (s.grid != null)        await this.setCapabilityValue('measure_power.grid', s.grid);
+        if (s.battery != null)     await this.setCapabilityValue('measure_power.battery', s.battery);
+        if (s.consumption != null) await this.setCapabilityValue('measure_power.consumption', s.consumption);
+      }
 
-      this.log(`📊 SOC=${s.soc}% Solar=${s.solar}W Grid=${s.grid}W Battery=${s.battery}W Consumption=${s.consumption}W`);
+      const age = this._lastStreamData ? `${Math.round((Date.now() - this._lastStreamData) / 1000)}s ago` : 'never';
+      this.log(`📊 Poll: SOC=${s.soc}% Solar=${s.solar}W Grid=${s.grid}W Battery=${s.battery}W Consumption=${s.consumption}W | stream data: ${age}`);
     } catch (error) {
       this.error('⚠️ pollStatus failed:', error.message);
       // Inte fatalt — försöker igen vid nästa intervall
+    }
+    this.checkStream();
+  }
+
+  isStreamFresh() {
+    return !!this._lastStreamData && Date.now() - this._lastStreamData < 2 * 60 * 1000;
+  }
+
+  // Vakthund: en ström kan tystna utan att ge 'end' eller 'error'. Starta om den då.
+  checkStream() {
+    if (!this._streamStartedAt || this._streamRetry) return;
+    const last = Math.max(this._lastStreamData || 0, this._streamStartedAt);
+    if (Date.now() - last > 3 * 60 * 1000) {
+      this.log('⚠️ No stream data for 3 minutes, restarting SSE stream');
+      this.startStream();
     }
   }
 
@@ -374,11 +395,19 @@ class EnergyHubDevice extends Device {
   }
 
   async startStream() {
+    // Varje start får ett nummer, så att en gammal ström som svarar sent ignoreras
+    const gen = (this._streamGen = (this._streamGen || 0) + 1);
+    this.stopStream();
+    this._streamStartedAt = Date.now();
+
     const store = this.getStore();
     try {
-      this._stopStream = await this.api.startPowerStream(
+      const stop = await this.api.startPowerStream(
         store.systemId,
         async (d) => {
+          if (gen !== this._streamGen) return;
+          this._lastStreamData = Date.now();
+
           // SSE-data i kW — konvertera till W
           const grid    = d.gridPower    != null ? Math.round(d.gridPower    * 1000) : null;
           const consumption = d.loadPower != null ? Math.round(d.loadPower   * 1000) : null;
@@ -391,23 +420,54 @@ class EnergyHubDevice extends Device {
           if (solar != null)       await this.setCapabilityValue('measure_power.solar', solar).catch(() => {});
         },
         async (err) => {
+          if (gen !== this._streamGen) return;
           this.error('⚠️ SSE stream error:', err.message);
-          // Försök reconnecta efter 30 sekunder
-          this.homey.setTimeout(() => this.startStream(), 30 * 1000);
+          this.scheduleStreamRestart(30 * 1000);
         }
       );
+      if (gen !== this._streamGen) {
+        stop();
+        return;
+      }
+      this._stopStream = stop;
       this.log('📡 SSE stream started');
     } catch (err) {
+      if (gen !== this._streamGen) return;
       this.error('⚠️ Could not start SSE stream:', err.message);
-      // Försök igen efter 60 sekunder
-      this.homey.setTimeout(() => this.startStream(), 60 * 1000);
+      this.scheduleStreamRestart(60 * 1000);
     }
+  }
+
+  scheduleStreamRestart(delayMs) {
+    if (this._streamRetry) this.homey.clearTimeout(this._streamRetry);
+    this._streamRetry = this.homey.setTimeout(() => {
+      this._streamRetry = null;
+      this.startStream();
+    }, delayMs);
+  }
+
+  stopStream() {
+    if (this._streamRetry) {
+      this.homey.clearTimeout(this._streamRetry);
+      this._streamRetry = null;
+    }
+    if (this._stopStream) {
+      try { this._stopStream(); } catch (e) { /* redan stängd */ }
+      this._stopStream = null;
+    }
+  }
+
+  async onUninit() {
+    this._streamGen = (this._streamGen || 0) + 1;
+    if (this._pollInterval) this.homey.clearInterval(this._pollInterval);
+    this.stopStream();
   }
 
   async onDeleted() {
     this.log('Device has been deleted');
+    this._streamGen = (this._streamGen || 0) + 1;
     if (this._pollInterval) this.homey.clearInterval(this._pollInterval);
-    if (this._stopStream) this._stopStream();
+    this.stopStream();
   }
 }
 
