@@ -13,6 +13,9 @@ class FerroampAPI {
         
         this.authBaseUrl = 'https://auth.eu.prod.ferroamp.com/realms/public/protocol/openid-connect';
         this.portalBaseUrl = 'https://portal.ferroamp.com';
+        // EMS-config flyttade i dec 2026 från portal.ferroamp.com till API-domänen
+        // (portalen svarar nu med sin webbsida på /service/...)
+        this.apiBaseUrl = 'https://api.eu.prod.ferroamp.com';
         this.clientId = 'portal-frontend-ng-production';
         
         this.accessToken = null;
@@ -311,7 +314,7 @@ class FerroampAPI {
 
     async getConfig() {
         await this.ensureValidToken();
-        const url = `${this.portalBaseUrl}/service/ems-config/v1/current/${this.systemId}`;
+        const url = `${this.apiBaseUrl}/service/ems-config/v1/current/${this.systemId}`;
         const response = await fetch(url, {
             headers: { 'Authorization': `Bearer ${this.accessToken}` }
         });
@@ -321,7 +324,7 @@ class FerroampAPI {
 
     async setConfig(payload) {
         await this.ensureValidToken();
-        const url = `${this.portalBaseUrl}/service/ems-config/v1/commands/set/${this.systemId}`;
+        const url = `${this.apiBaseUrl}/service/ems-config/v1/commands/set/${this.systemId}`;
         const response = await fetch(url, {
             method: 'POST',
             headers: {
