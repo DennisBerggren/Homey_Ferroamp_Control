@@ -70,5 +70,8 @@
   },
   "0.3.0": {
     "en": "New app icon and images, Get Ferroamp mode card with operation and battery mode, higher threshold limits (±100000 W)"
+  },
+  "0.4.0": {
+    "en": "Hotfix for new login. Better memory usage and better error handling."
   }
 }
