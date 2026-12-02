@@ -268,7 +268,8 @@ class FerroampAPI {
         // Portal dashboard endpoint — returnerar last_ui, esos (SOC), ssos (PV-strängar)
         const url = `https://api.eu.prod.ferroamp.com/settings/topology/get?facility_id=${this.systemId}`;
         const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${this.accessToken}` }
+            headers: { 'Authorization': `Bearer ${this.accessToken}` },
+            timeout: 30000
         });
         if (!response.ok) throw new Error(`getStatus HTTP ${response.status}`);
         const data = await response.json();
@@ -290,9 +291,11 @@ class FerroampAPI {
 
         // Förbrukning: summa av pLoadQ1+Q2+Q3 om last_ui är färsk, annars okänd
         // pLoadQ = aktiv lasteffekt per fas (Q = quadrature/active i Ferroamps nomenklatur)
-        const consumption = Math.round(
-            (ui.pLoadQ1?.val ?? 0) + (ui.pLoadQ2?.val ?? 0) + (ui.pLoadQ3?.val ?? 0)
-        );
+        // Saknas värdena helt är förbrukningen okänd (null), inte 0 W
+        const loadPhases = [ui.pLoadQ1?.val, ui.pLoadQ2?.val, ui.pLoadQ3?.val];
+        const consumption = loadPhases.some(v => v != null)
+            ? Math.round(loadPhases.reduce((sum, v) => sum + (v ?? 0), 0))
+            : null;
 
         // Batteri: beräknas från ESO-enheternas ström × spänning
         // Negativt i = laddar batteri (ström flödar in), positivt = laddar ur
@@ -307,7 +310,7 @@ class FerroampAPI {
         // Grid: energibalans — Solar - Consumption - (-battery) = Grid export
         // battery är nu positivt vid laddning (tar från solceller)
         // Grid (negativt = export, positivt = import)
-        const grid = Math.round(consumption + battery - solar);
+        const grid = consumption != null ? Math.round(consumption + battery - solar) : null;
 
         return { soc, solar, grid, battery, consumption };
     }
@@ -318,8 +321,31 @@ class FerroampAPI {
         const response = await fetch(url, {
             headers: { 'Authorization': `Bearer ${this.accessToken}` }
         });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const text = await response.text();
+        if (!response.ok) {
+            throw new Error(`getConfig HTTP ${response.status}${this.describeResponse(response, url)}`);
+        }
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            // Portalen svarar ibland med en HTML-sida i stället för JSON (t.ex. omdirigering
+            // till inloggning eller underhållssida). Logga vart vi hamnade så att det går att felsöka.
+            throw new Error(`Ferroamp portal returned a web page instead of settings (HTTP ${response.status}${this.describeResponse(response, url)})`);
+        }
+    }
+
+    // Status, innehållstyp och slutadress efter eventuella omdirigeringar (utan token eller query)
+    describeResponse(response, requestedUrl) {
+        const type = response.headers && response.headers.get ? response.headers.get('content-type') : null;
+        let finalUrl = response.url || requestedUrl;
+        try {
+            const u = new URL(finalUrl);
+            finalUrl = `${u.origin}${u.pathname}`;
+        } catch (e) { /* behåll som den är */ }
+        const parts = [];
+        if (type) parts.push(`type ${type.split(';')[0]}`);
+        if (finalUrl && finalUrl !== requestedUrl) parts.push(`redirected to ${finalUrl}`);
+        return parts.length ? `, ${parts.join(', ')}` : '';
     }
 
     async setConfig(payload) {

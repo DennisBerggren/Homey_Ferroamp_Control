@@ -38,6 +38,8 @@ En Homey-app för att styra och övervaka Ferroamp EnergyHub via Ferroamp Portal
 - Konto på [portal.ferroamp.com](https://portal.ferroamp.com)
 - Ditt System-ID (hittas i URL:en på portalen: `?id=XXXX`)
 
+> **Obs:** System med den nyare batteriomriktaren ESO 15 kW går inte att styra med appen.
+
 ### Lägg till enheten
 1. Öppna Homey → **Devices** → **+** → **Ferroamp Control** → **Ferroamp EnergyHub**
 2. Ange **System-ID**, **e-postadress** och **lösenord** för Ferroamp Portal
