@@ -318,8 +318,31 @@ class FerroampAPI {
         const response = await fetch(url, {
             headers: { 'Authorization': `Bearer ${this.accessToken}` }
         });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const text = await response.text();
+        if (!response.ok) {
+            throw new Error(`getConfig HTTP ${response.status}${this.describeResponse(response, url)}`);
+        }
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            // Portalen svarar ibland med en HTML-sida i stället för JSON (t.ex. omdirigering
+            // till inloggning eller underhållssida). Logga vart vi hamnade så att det går att felsöka.
+            throw new Error(`Ferroamp portal returned a web page instead of settings (HTTP ${response.status}${this.describeResponse(response, url)})`);
+        }
+    }
+
+    // Status, innehållstyp och slutadress efter eventuella omdirigeringar (utan token eller query)
+    describeResponse(response, requestedUrl) {
+        const type = response.headers && response.headers.get ? response.headers.get('content-type') : null;
+        let finalUrl = response.url || requestedUrl;
+        try {
+            const u = new URL(finalUrl);
+            finalUrl = `${u.origin}${u.pathname}`;
+        } catch (e) { /* behåll som den är */ }
+        const parts = [];
+        if (type) parts.push(`type ${type.split(';')[0]}`);
+        if (finalUrl && finalUrl !== requestedUrl) parts.push(`redirected to ${finalUrl}`);
+        return parts.length ? `, ${parts.join(', ')}` : '';
     }
 
     async setConfig(payload) {
